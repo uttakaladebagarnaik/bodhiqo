@@ -1,0 +1,18 @@
+{
+  "name": "Bodhiqo — AI Study Workspace",
+  "short_name": "Bodhiqo",
+  "description": "Syllabus-grounded AI study workspace with summary books, practice quizzes, mistake vault, and exam planner.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#05070B",
+  "theme_color": "#05070B",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
