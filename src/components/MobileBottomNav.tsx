@@ -28,7 +28,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="Mobile bottom navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-obsidian-950/95 backdrop-blur-xl safe-bottom"
+      className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-obsidian-950/95 backdrop-blur-xl safe-bottom"
     >
       <div className="grid grid-cols-5 px-1.5 pt-1.5">
         {MOBILE_ITEMS.map((item) => {

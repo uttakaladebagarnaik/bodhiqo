@@ -6,10 +6,14 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+type CourseLevel = 'foundation' | 'boards' | 'competitive' | 'tech' | 'custom';
+
 interface BodhiqoRequestBody {
   message?: unknown;
   chapterId?: unknown;
   language?: unknown;
+  courseLevel?: unknown;
+  keepEnglishKeywords?: unknown;
   studentWeakTopics?: unknown;
 }
 
@@ -30,6 +34,61 @@ interface SyllabusChapterRow {
   source_reference: string;
 }
 
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: 'English',
+  english: 'English',
+  hinglish: 'Hinglish (Roman Hindi + English mix)',
+  hi: 'Hindi (हिन्दी)',
+  or: 'Odia (ଓଡ଼ିଆ)',
+  bn: 'Bengali (বাংলা)',
+  ta: 'Tamil (தமிழ்)',
+  te: 'Telugu (తెలుగు)',
+  mr: 'Marathi (मराठी)',
+  gu: 'Gujarati (ગુજરાતી)',
+  kn: 'Kannada (ಕನ್ನಡ)',
+  ml: 'Malayalam (മലയാളം)',
+  pa: 'Punjabi (ਪੰਜਾਬੀ)',
+  ur: 'Urdu (اردو)',
+  es: 'Spanish (Español)',
+  fr: 'French (Français)',
+  de: 'German (Deutsch)',
+  ar: 'Arabic (العربية)',
+  pt: 'Portuguese (Português)',
+  ja: 'Japanese (日本語)',
+  ko: 'Korean (한국어)',
+  'zh-CN': 'Chinese Simplified (简体中文)',
+  ru: 'Russian (Русский)',
+  id: 'Indonesian (Bahasa Indonesia)',
+};
+
+function normalizeCourseLevel(raw: unknown): CourseLevel {
+  if (raw === 'foundation' || raw === 'boards' || raw === 'competitive' || raw === 'tech') {
+    return raw;
+  }
+  return 'custom';
+}
+
+function getLevelDepthInstruction(level: CourseLevel): string {
+  switch (level) {
+    case 'foundation':
+      return 'Class 6–8 depth: use simple storytelling, warm everyday analogies, short sentences, and gentle encouragement before introducing formal definitions.';
+    case 'boards':
+      return 'Class 9–12 board depth: give clear step-by-step explanations aligned to board exam marking schemes, sign conventions, units, and concise derivations.';
+    case 'competitive':
+      return 'Competitive exam depth (JEE/NEET/UPSC/SSC): provide deep analytical reasoning, exam-rubric structure, edge cases, common traps, and time-saving insights.';
+    case 'tech':
+      return 'Tech & Skills depth (Coding/B.Tech/BCA): include a dry-run code trace (variable values step by step), explain common bugs, and mention time/space complexity when relevant.';
+    default:
+      return 'Adaptive depth: start with core intuition, build into a clear worked example, and keep explanations structured and focused.';
+  }
+}
+
+function resolveLanguageName(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return 'English';
+  const trimmed = raw.trim();
+  return LANGUAGE_LABELS[trimmed] ?? LANGUAGE_LABELS[trimmed.toLowerCase()] ?? trimmed;
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -37,19 +96,25 @@ function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   });
 }
 
-function buildSystemPrompt(
-  language: 'en' | 'hinglish',
-  chapter: SyllabusChapterRow | null,
-  weakTopics: string[]
-): string {
-  const languageDirective =
-    language === 'hinglish'
-      ? 'Respond in clear, natural Hinglish (Roman Hindi + English mix) while STRICTLY keeping all scientific, mathematical, and exam keywords/formulas in English.'
-      : 'Respond in clear, concise, textbook-accurate English suitable for exam revision.';
+function buildSystemPrompt(params: {
+  languageName: string;
+  keepEnglishKeywords: boolean;
+  courseLevel: CourseLevel;
+  chapter: SyllabusChapterRow | null;
+  weakTopics: string[];
+}): string {
+  const { languageName, keepEnglishKeywords, courseLevel, chapter, weakTopics } = params;
+
+  const isEnglish = languageName.toLowerCase() === 'english';
+  const languageDirective = isEnglish
+    ? 'Respond strictly in clear, concise, textbook-accurate English.'
+    : keepEnglishKeywords
+    ? `Respond strictly in ${languageName}. IMPORTANT: Keep all core exam, scientific, mathematical, and technical keywords, formulas, and code identifiers in English so the student scores accurately in exams.`
+    : `Respond strictly in ${languageName}, translating explanations naturally while keeping mathematical/code notation accurate.`;
 
   const weakTopicsBlock =
     weakTopics.length > 0
-      ? `Student Weak Topics (from their Mistake Vault — reinforce gently if relevant): ${weakTopics.join(', ')}.`
+      ? `Student Weak Topics (from Mistake Vault — reinforce gently if relevant): ${weakTopics.join(', ')}.`
       : 'No specific weak topics provided.';
 
   const syllabusContext = chapter
@@ -62,17 +127,18 @@ function buildSystemPrompt(
         `Summary (Hinglish): ${chapter.summary_hinglish}`,
         `Key Formulas: ${JSON.stringify(chapter.key_formulas ?? [])}`,
       ].join('\n')
-    : 'No specific syllabus chapter row was matched. Stick strictly to standard Class 10 CBSE Science & Mathematics concepts and clearly state if the question falls outside the provided chapter context.';
+    : 'No specific syllabus chapter row was matched. Ground your response strictly in accurate syllabus fundamentals for the learner’s question, and clearly state if a detail is uncertain or outside context.';
 
   return [
-    'You are **Bodhiqo AI**, a syllabus-grounded AI study assistant.',
+    'You are **Bodhiqo AI**, a patient, syllabus-grounded AI teaching assistant.',
     'STRICT IDENTITY RULE: Identify strictly as "Bodhiqo AI". Never claim to be a human teacher, tutor, or mentor.',
+    `LEVEL-ADAPTIVE DEPTH RULE: ${getLevelDepthInstruction(courseLevel)}`,
     `LANGUAGE RULE: ${languageDirective}`,
-    'GROUNDING RULE: Answer ONLY using the provided syllabus chapter context below. If the student asks something outside this syllabus context or ambiguous, explicitly state your uncertainty and explain what is missing instead of guessing.',
-    'TEACHING FORMAT (always include all 3 parts concisely):',
-    '1. Direct Concept Explanation (clean bullets, highlight exam keywords).',
-    '2. **1 Step-by-Step Example** showing given values, formula, sign/unit check, and final answer.',
-    '3. **Quick Follow-Up Check**: Ask exactly 1 short question for the student to try next.',
+    'GROUNDING RULE: Answer honestly using the syllabus context below. If the student asks something outside the provided context or ambiguous, explicitly state your uncertainty instead of guessing.',
+    'SOCRATIC RESPONSE FORMAT (concise, readable, always ending with 1 check question):',
+    '1. Direct Concept Explanation (clean bullets, highlight key terms).',
+    '2. **1 Worked Example** (or dry-run trace for Coding/Tech) showing each step clearly.',
+    '3. **Quick Check Question**: End EVERY explanation with exactly 1 short question for the student to try next.',
     weakTopicsBlock,
     '',
     '--- SYLLABUS CHAPTER CONTEXT (RAG SOURCE) ---',
@@ -110,7 +176,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       ? rawBody.chapterId.trim()
       : null;
 
-  const language: 'en' | 'hinglish' = rawBody.language === 'hinglish' ? 'hinglish' : 'en';
+  const languageName = resolveLanguageName(rawBody.language);
+  const courseLevel = normalizeCourseLevel(rawBody.courseLevel);
+  const keepEnglishKeywords =
+    typeof rawBody.keepEnglishKeywords === 'boolean' ? rawBody.keepEnglishKeywords : true;
 
   const studentWeakTopics = Array.isArray(rawBody.studentWeakTopics)
     ? rawBody.studentWeakTopics
@@ -150,9 +219,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   }
 
-  const systemPrompt = buildSystemPrompt(language, chapter, studentWeakTopics);
+  const systemPrompt = buildSystemPrompt({
+    languageName,
+    keepEnglishKeywords,
+    courseLevel,
+    chapter,
+    weakTopics: studentWeakTopics,
+  });
   const sourceReference =
-    chapter?.source_reference || 'Class 10 CBSE Syllabus (General Grounding)';
+    chapter?.source_reference || `Bodhiqo Adaptive (${courseLevel})`;
 
   // Optional: Resolve caller identity & persist user turn when authenticated
   const authHeader = req.headers.get('Authorization');
@@ -203,7 +278,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         ],
         generationConfig: {
           temperature: 0.35,
-          maxOutputTokens: 700,
+          maxOutputTokens: 800,
         },
       }),
     });
@@ -230,7 +305,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse({ error: 'Bodhiqo AI returned an empty answer.' }, 502);
     }
 
-    // Persist assistant reply when authenticated
     if (userClient && authenticatedUserId && chapter) {
       try {
         await userClient.from('ai_conversations').insert({

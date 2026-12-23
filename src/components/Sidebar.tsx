@@ -13,8 +13,9 @@ import {
   Target,
 } from 'lucide-react';
 import { isSupabaseConfigured } from '../lib/supabase';
-import type { AppTab, UserRole } from '../types';
+import type { AppTab, CourseLevel, CustomCourse, UserRole } from '../types';
 import { BrandLogo } from './BrandLogo';
+import { CourseSwitcher } from './CourseSwitcher';
 
 interface SidebarProps {
   activeTab: AppTab;
@@ -28,6 +29,11 @@ interface SidebarProps {
   userEmail?: string | null;
   onOpenAuth: () => void;
   onSignOut: () => void;
+  selectedCourse: string;
+  customCourses: CustomCourse[];
+  onSelectCourse: (courseName: string, level: CourseLevel) => void;
+  onAddCustomCourse: (course: CustomCourse) => void;
+  onDeleteCustomCourse: (id: string) => void;
 }
 
 interface NavItem {
@@ -49,6 +55,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   userEmail,
   onOpenAuth,
   onSignOut,
+  selectedCourse,
+  customCourses,
+  onSelectCourse,
+  onAddCustomCourse,
+  onDeleteCustomCourse,
 }) => {
   const studentItems: NavItem[] = [
     { id: 'home', label: 'Home', icon: Home },
@@ -74,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       aria-label="Primary sidebar navigation"
-      className={`hidden md:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-white/[0.07] bg-obsidian-900/95 backdrop-blur-xl transition-[width] duration-200 ease-out ${
+      className={`no-print hidden md:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-white/[0.07] bg-obsidian-900/95 backdrop-blur-xl transition-[width] duration-200 ease-out ${
         collapsed ? 'w-[76px]' : 'w-[248px]'
       }`}
     >
@@ -106,6 +117,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
       )}
+
+      {/* Compact Universal Course Switcher */}
+      <div className="px-3 pt-3">
+        <CourseSwitcher
+          selectedCourse={selectedCourse}
+          customCourses={customCourses}
+          collapsed={collapsed}
+          onSelectCourse={onSelectCourse}
+          onAddCustomCourse={onAddCustomCourse}
+          onDeleteCustomCourse={onDeleteCustomCourse}
+        />
+      </div>
 
       <nav className="flex-1 space-y-1.5 px-3 py-4 overflow-y-auto">
         {!collapsed && (

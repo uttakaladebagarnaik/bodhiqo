@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   GraduationCap,
-  Languages,
   LogIn,
   LogOut,
   NotebookPen,
@@ -11,15 +10,19 @@ import {
   User,
 } from 'lucide-react';
 import { isSupabaseConfigured } from '../lib/supabase';
-import type { AppTab, PreferredLanguage, UserProfile, UserRole } from '../types';
+import type { AppTab, CourseLevel, CustomCourse, UserProfile, UserRole } from '../types';
 import { BrandLogo } from './BrandLogo';
+import { CourseSwitcher } from './CourseSwitcher';
+import { FocusTimer } from './FocusTimer';
+import { LanguageSelector } from './LanguageSelector';
 
 interface TopHeaderProps {
   profile: UserProfile;
   activeTab: AppTab;
   previewRole: UserRole;
   onTogglePreviewRole: () => void;
-  onToggleLanguage: (lang: PreferredLanguage) => void;
+  onChangeLanguage: (lang: string) => void;
+  onChangeKeepEnglishKeywords: (keep: boolean) => void;
   onOpenOnboarding: () => void;
   showNotesPanel: boolean;
   onToggleNotesPanel: () => void;
@@ -28,6 +31,10 @@ interface TopHeaderProps {
   userEmail?: string | null;
   onOpenAuth: () => void;
   onSignOut: () => void;
+  customCourses: CustomCourse[];
+  onSelectCourse: (courseName: string, level: CourseLevel) => void;
+  onAddCustomCourse: (course: CustomCourse) => void;
+  onDeleteCustomCourse: (id: string) => void;
 }
 
 const TAB_TITLES: Record<AppTab, string> = {
@@ -44,7 +51,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   activeTab,
   previewRole,
   onTogglePreviewRole,
-  onToggleLanguage,
+  onChangeLanguage,
+  onChangeKeepEnglishKeywords,
   onOpenOnboarding,
   showNotesPanel,
   onToggleNotesPanel,
@@ -53,6 +61,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   userEmail,
   onOpenAuth,
   onSignOut,
+  customCourses,
+  onSelectCourse,
+  onAddCustomCourse,
+  onDeleteCustomCourse,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -64,7 +76,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     .join('');
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-white/[0.06] obsidian-surface px-4 md:px-6">
+    <header className="no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-white/[0.06] obsidian-surface px-4 md:px-6">
       <div className="flex items-center gap-3 min-w-0">
         {/* Mobile logo */}
         <div className="md:hidden shrink-0">
@@ -122,36 +134,29 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
-        {/* Language Toggle */}
-        <div
-          className="hidden sm:flex items-center rounded-xl border border-white/[0.08] bg-obsidian-900 p-0.5"
-          role="group"
-          aria-label="Preferred language"
-        >
-          <Languages className="ml-2 mr-1 h-3.5 w-3.5 text-slate-500" />
-          <button
-            type="button"
-            onClick={() => onToggleLanguage('english')}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-              profile.language === 'english'
-                ? 'bg-cyan-400/15 text-cyan-200 border border-cyan-400/30'
-                : 'text-slate-400 hover:text-slate-200 border border-transparent'
-            }`}
-          >
-            EN
-          </button>
-          <button
-            type="button"
-            onClick={() => onToggleLanguage('hinglish')}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-              profile.language === 'hinglish'
-                ? 'bg-cyan-400/15 text-cyan-200 border border-cyan-400/30'
-                : 'text-slate-400 hover:text-slate-200 border border-transparent'
-            }`}
-          >
-            Hinglish
-          </button>
+        {/* Mobile Course Switcher */}
+        <div className="md:hidden">
+          <CourseSwitcher
+            selectedCourse={profile.course}
+            customCourses={customCourses}
+            collapsed
+            onSelectCourse={onSelectCourse}
+            onAddCustomCourse={onAddCustomCourse}
+            onDeleteCustomCourse={onDeleteCustomCourse}
+          />
         </div>
+
+        {/* Compact Pomodoro Focus Timer */}
+        <FocusTimer />
+
+        {/* Global Searchable Language Selector */}
+        <LanguageSelector
+          variant="popover"
+          value={profile.language}
+          keepEnglishKeywords={profile.keepEnglishKeywords ?? true}
+          onChangeLanguage={onChangeLanguage}
+          onChangeKeepEnglishKeywords={onChangeKeepEnglishKeywords}
+        />
 
         {/* Tablet/Desktop Split Notes Toggle (active especially for lessons/books) */}
         <button

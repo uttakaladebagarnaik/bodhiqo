@@ -7,6 +7,12 @@ import { OnboardingModal } from './components/OnboardingModal';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
 import {
+  inferCourseLevel,
+  loadCustomCourses,
+  saveCustomCourses,
+} from './data/courses';
+import { getHtmlLangCode, isRtlLanguage } from './data/languages';
+import {
   DEFAULT_USER_PROFILE,
   INITIAL_CHAT_MESSAGES,
   INITIAL_MISTAKES,
@@ -31,9 +37,12 @@ import { TeacherWorkspace } from './pages/TeacherWorkspace';
 import type {
   AppTab,
   ChatMessage,
+  CourseLevel,
+  CustomCourse,
   MistakeItem,
   PreferredLanguage,
   QuizQuestion,
+  ReviewStage,
   StudyTask,
   Subject,
   UserProfile,
@@ -42,12 +51,36 @@ import type {
 
 const STORAGE_KEY_PROFILE = 'bodhiqo_profile_v1';
 const STORAGE_KEY_NOTES = 'bodhiqo_notes_v1';
+const STORAGE_KEY_LANGUAGE = 'bodhiqo_language_v1';
+const STORAGE_KEY_KEEP_EN_KW = 'bodhiqo_keep_english_keywords_v1';
+const STORAGE_KEY_MISTAKES = 'bodhiqo_mistakes_v1';
+
+function loadMistakes(): MistakeItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MISTAKES);
+    if (!raw) return INITIAL_MISTAKES;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as MistakeItem[]) : INITIAL_MISTAKES;
+  } catch {
+    return INITIAL_MISTAKES;
+  }
+}
 
 function loadProfile(): UserProfile {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_PROFILE);
-    if (!raw) return DEFAULT_USER_PROFILE;
-    return { ...DEFAULT_USER_PROFILE, ...(JSON.parse(raw) as Partial<UserProfile>) };
+    const savedLang = localStorage.getItem(STORAGE_KEY_LANGUAGE);
+    const savedKeepKw = localStorage.getItem(STORAGE_KEY_KEEP_EN_KW);
+    const base = raw
+      ? { ...DEFAULT_USER_PROFILE, ...(JSON.parse(raw) as Partial<UserProfile>) }
+      : { ...DEFAULT_USER_PROFILE };
+
+    return {
+      ...base,
+      language: savedLang || base.language || 'english',
+      keepEnglishKeywords:
+        savedKeepKw !== null ? savedKeepKw === 'true' : (base.keepEnglishKeywords ?? true),
+    };
   } catch {
     return DEFAULT_USER_PROFILE;
   }
@@ -69,6 +102,7 @@ function loadNotes(): Record<string, string> {
 
 export default function App() {
   const [profile, setProfile] = useState<UserProfile>(loadProfile);
+  const [customCourses, setCustomCourses] = useState<CustomCourse[]>(loadCustomCourses);
   const [session, setSession] = useState<Session | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(!loadProfile().onboardingComplete);
@@ -95,7 +129,39 @@ export default function App() {
   const [tasks, setTasks] = useState<StudyTask[]>(INITIAL_TODAY_TASKS);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
   const [aiContextChapter, setAiContextChapter] = useState<string | null>(null);
-  const [mistakes, setMistakes] = useState<MistakeItem[]>(INITIAL_MISTAKES);
+  const [aiPrefillPrompt, setAiPrefillPrompt] = useState<{ text: string; nonce: number } | null>(
+    null
+  );
+  const [mistakes, setMistakes] = useState<MistakeItem[]>(loadMistakes);
+
+  // Apply RTL/LTR and lang attribute automatically for Arabic / Urdu / global languages
+  useEffect(() => {
+    document.documentElement.dir = isRtlLanguage(profile.language) ? 'rtl' : 'ltr';
+    document.documentElement.lang = getHtmlLangCode(profile.language);
+    try {
+      localStorage.setItem(STORAGE_KEY_LANGUAGE, profile.language);
+      localStorage.setItem(
+        STORAGE_KEY_KEEP_EN_KW,
+        String(profile.keepEnglishKeywords ?? true)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [profile.language, profile.keepEnglishKeywords]);
+
+  // Persist custom courses locally
+  useEffect(() => {
+    saveCustomCourses(customCourses);
+  }, [customCourses]);
+
+  // Persist Mistake Vault spaced-repetition stages locally
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_MISTAKES, JSON.stringify(mistakes));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [mistakes]);
 
   // Sync Supabase auth session across app
   useEffect(() => {
@@ -134,6 +200,9 @@ export default function App() {
           ...prev,
           ...res.data,
           name: res.data?.name || prev.name,
+          // Preserve global non-EN/Hinglish language selection stored locally
+          language: prev.language,
+          keepEnglishKeywords: prev.keepEnglishKeywords ?? true,
           onboardingComplete: true,
         }));
       }
@@ -195,6 +264,11 @@ export default function App() {
   const activeMistakeCount = mistakes.filter((m) => !m.resolved).length;
   const isAuthenticated = Boolean(session?.user);
   const userEmail = session?.user?.email ?? null;
+  const activeCourseLevel: CourseLevel =
+    profile.courseLevel ?? inferCourseLevel(profile.course, customCourses);
+  const activeCustomCourse =
+    customCourses.find((c) => c.name.toLowerCase() === profile.course.trim().toLowerCase()) ??
+    null;
 
   const activeChapterMeta = (() => {
     if (selectedSubjectId && selectedChapterId) {
@@ -213,6 +287,35 @@ export default function App() {
     if (isAuthenticated) {
       void saveUserProfile(updated);
     }
+  };
+
+  const handleSelectCourse = (courseName: string, level: CourseLevel) => {
+    setProfile((prev) => {
+      const next = { ...prev, course: courseName, courseLevel: level };
+      if (isAuthenticated) {
+        void saveUserProfile(next);
+      }
+      return next;
+    });
+  };
+
+  const handleAddCustomCourse = (course: CustomCourse) => {
+    setCustomCourses((prev) => [course, ...prev]);
+  };
+
+  const handleDeleteCustomCourse = (id: string) => {
+    setCustomCourses((prev) => {
+      const target = prev.find((c) => c.id === id);
+      const next = prev.filter((c) => c.id !== id);
+      if (target && profile.course === target.name) {
+        setProfile((p) => ({
+          ...p,
+          course: DEFAULT_USER_PROFILE.course,
+          courseLevel: 'boards',
+        }));
+      }
+      return next;
+    });
   };
 
   const handleConsentCaptured = (consent: { isUnder18: boolean; guardianEmail: string }) => {
@@ -252,7 +355,7 @@ export default function App() {
     setActiveTab(nextRole === 'teacher' ? 'teacher' : 'home');
   };
 
-  const handleToggleLanguage = (lang: PreferredLanguage) => {
+  const handleChangeLanguage = (lang: PreferredLanguage) => {
     setProfile((prev) => {
       const next = { ...prev, language: lang };
       if (isAuthenticated) {
@@ -260,6 +363,10 @@ export default function App() {
       }
       return next;
     });
+  };
+
+  const handleChangeKeepEnglishKeywords = (keep: boolean) => {
+    setProfile((prev) => ({ ...prev, keepEnglishKeywords: keep }));
   };
 
   const handleSelectTab = (tab: AppTab) => {
@@ -281,7 +388,6 @@ export default function App() {
     setSelectedSubjectId(subjectId);
     setSelectedChapterId(chapterId);
     setActiveTab('books');
-    // On tablet (768px–1024px), open the split-panel notes alongside the lesson
     if (typeof window !== 'undefined' && window.innerWidth >= 768 && window.innerWidth <= 1024) {
       setShowNotesPanel(true);
     }
@@ -329,8 +435,11 @@ export default function App() {
     }, 650);
   };
 
-  const handleAskAIAboutChapter = (chapterTitle: string) => {
+  const handleAskAIAboutChapter = (chapterTitle: string, prefillPrompt?: string) => {
     setAiContextChapter(chapterTitle);
+    if (prefillPrompt) {
+      setAiPrefillPrompt({ text: prefillPrompt, nonce: Date.now() });
+    }
     setActiveTab('ai');
   };
 
@@ -353,8 +462,10 @@ export default function App() {
                 yourAnswer: chosenOption,
                 attempts: m.attempts + 1,
                 resolved: false,
+                reviewStage: '3d',
                 reviewInterval: '3 days',
-                nextReviewLabel: 'Review in 3 days',
+                nextReviewLabel: 'Due Today',
+                dueToday: true,
               }
             : m
         );
@@ -367,9 +478,12 @@ export default function App() {
         question: question.question,
         yourAnswer: chosenOption,
         correctAnswer: question.options[question.correctIndex] ?? '',
+        explanation: question.explanation,
         reasonTag: 'Concept Gap',
+        reviewStage: '3d',
         reviewInterval: '3 days',
-        nextReviewLabel: 'Review in 3 days',
+        nextReviewLabel: 'Due Today',
+        dueToday: true,
         attempts: 1,
         resolved: false,
       };
@@ -377,9 +491,38 @@ export default function App() {
     });
   };
 
-  const handleToggleMistakeResolved = (id: string) => {
+  const handleUpdateMistakeStage = (id: string, nextStage: ReviewStage) => {
+    const daysAhead = nextStage === 'mastered' ? 90 : nextStage === '15d' ? 15 : nextStage === '7d' ? 7 : 3;
+    const nextReviewAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000).toISOString();
+
     setMistakes((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, resolved: !m.resolved } : m))
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        return {
+          ...m,
+          reviewStage: nextStage,
+          reviewInterval:
+            nextStage === 'mastered'
+              ? 'Mastered'
+              : nextStage === '15d'
+              ? '15 days'
+              : nextStage === '7d'
+              ? '7 days'
+              : '3 days',
+          nextReviewLabel:
+            nextStage === 'mastered'
+              ? 'Mastered'
+              : nextStage === '15d'
+              ? '15-Day Review'
+              : nextStage === '7d'
+              ? '7-Day Review'
+              : 'Due Today',
+          nextReviewAt,
+          dueToday: nextStage === '3d',
+          resolved: nextStage === 'mastered',
+          attempts: nextStage === '3d' ? m.attempts + 1 : m.attempts,
+        };
+      })
     );
   };
 
@@ -398,6 +541,11 @@ export default function App() {
         userEmail={userEmail}
         onOpenAuth={() => setShowAuthModal(true)}
         onSignOut={() => void handleSignOut()}
+        selectedCourse={profile.course}
+        customCourses={customCourses}
+        onSelectCourse={handleSelectCourse}
+        onAddCustomCourse={handleAddCustomCourse}
+        onDeleteCustomCourse={handleDeleteCustomCourse}
       />
 
       {/* Main Content Shell */}
@@ -411,7 +559,8 @@ export default function App() {
           activeTab={activeTab}
           previewRole={previewRole}
           onTogglePreviewRole={handleTogglePreviewRole}
-          onToggleLanguage={handleToggleLanguage}
+          onChangeLanguage={handleChangeLanguage}
+          onChangeKeepEnglishKeywords={handleChangeKeepEnglishKeywords}
           onOpenOnboarding={() => setShowOnboarding(true)}
           showNotesPanel={showNotesPanel}
           onToggleNotesPanel={() => setShowNotesPanel((v) => !v)}
@@ -420,6 +569,10 @@ export default function App() {
           userEmail={userEmail}
           onOpenAuth={() => setShowAuthModal(true)}
           onSignOut={() => void handleSignOut()}
+          customCourses={customCourses}
+          onSelectCourse={handleSelectCourse}
+          onAddCustomCourse={handleAddCustomCourse}
+          onDeleteCustomCourse={handleDeleteCustomCourse}
         />
 
         {/* Workspace + Optional Tablet/Desktop Split-Panel Study Notes */}
@@ -434,6 +587,7 @@ export default function App() {
                 onNavigate={handleSelectTab}
                 onContinueChapter={handleContinueChapter}
                 mistakeCount={activeMistakeCount}
+                activeCustomCourse={activeCustomCourse}
               />
             )}
 
@@ -446,9 +600,11 @@ export default function App() {
                 onSelectChapter={setSelectedChapterId}
                 onToggleChapterComplete={handleToggleChapterComplete}
                 language={profile.language}
-                onToggleLanguage={handleToggleLanguage}
+                courseName={profile.course}
+                onToggleLanguage={handleChangeLanguage}
                 onAskAIAboutChapter={handleAskAIAboutChapter}
                 onOpenNotesPanel={() => setShowNotesPanel(true)}
+                activeCustomCourse={activeCustomCourse}
               />
             )}
 
@@ -457,9 +613,13 @@ export default function App() {
                 messages={messages}
                 onAppendMessage={handleAppendChat}
                 language={profile.language}
+                keepEnglishKeywords={profile.keepEnglishKeywords ?? true}
+                courseName={profile.course}
+                courseLevel={activeCourseLevel}
                 contextChapterId={selectedChapterId ?? activeChapterMeta.id}
                 contextChapterTitle={aiContextChapter}
                 studentWeakTopics={activeWeakTopics}
+                prefilledPrompt={aiPrefillPrompt}
               />
             )}
 
@@ -468,7 +628,7 @@ export default function App() {
                 mistakes={mistakes}
                 language={profile.language}
                 onRecordMistake={handleRecordMistake}
-                onToggleMistakeResolved={handleToggleMistakeResolved}
+                onUpdateMistakeStage={handleUpdateMistakeStage}
               />
             )}
 
@@ -484,7 +644,7 @@ export default function App() {
 
           {/* Split-Panel Study Notes for Tablet (768px–1024px) & Desktop */}
           {showNotesPanel && (
-            <div className="hidden md:block w-[290px] lg:w-[330px] shrink-0 sticky top-16 h-[calc(100vh-4rem)]">
+            <div className="no-print hidden md:block w-[290px] lg:w-[330px] shrink-0 sticky top-16 h-[calc(100vh-4rem)]">
               <NotesSplitPanel
                 chapterTitle={activeChapterMeta.title}
                 noteContent={notesByChapter[activeChapterMeta.id] ?? ''}
@@ -508,7 +668,9 @@ export default function App() {
       {showOnboarding && (
         <OnboardingModal
           initialProfile={profile}
+          customCourses={customCourses}
           isFirstTime={!profile.onboardingComplete}
+          onAddCustomCourse={handleAddCustomCourse}
           onSave={handleSaveOnboarding}
           onClose={handleCloseOnboarding}
         />

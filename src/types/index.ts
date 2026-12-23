@@ -1,6 +1,36 @@
 export type UserRole = 'student' | 'teacher';
 
-export type PreferredLanguage = 'english' | 'hinglish';
+export type PreferredLanguage = string;
+
+export type CourseCategory =
+  | 'School Foundation'
+  | 'School Boards'
+  | 'Competitive Exams'
+  | 'Tech & Skills'
+  | 'Custom';
+
+export type CourseLevel =
+  | 'foundation'
+  | 'boards'
+  | 'competitive'
+  | 'tech'
+  | 'custom';
+
+export interface CourseOption {
+  id: string;
+  name: string;
+  shortLabel: string;
+  category: CourseCategory;
+  level: CourseLevel;
+  description: string;
+  syllabusTopics: string[];
+  isCustom?: boolean;
+}
+
+export interface CustomCourse extends CourseOption {
+  isCustom: true;
+  createdAt: string;
+}
 
 export type AppTab = 'home' | 'books' | 'ai' | 'practice' | 'planner' | 'teacher';
 
@@ -8,7 +38,9 @@ export interface UserProfile {
   name: string;
   role: UserRole;
   course: string;
+  courseLevel?: CourseLevel;
   language: PreferredLanguage;
+  keepEnglishKeywords?: boolean;
   dailyStudyHours: number;
   targetExamDate: string; // YYYY-MM-DD
   onboardingComplete: boolean;
@@ -90,7 +122,9 @@ export interface QuizQuestion {
   explanationHinglish: string;
 }
 
-export type ReviewInterval = '3 days' | '7 days';
+export type ReviewStage = '3d' | '7d' | '15d' | 'mastered';
+
+export type ReviewInterval = '3 days' | '7 days' | '15 days' | 'Mastered';
 
 export interface MistakeItem {
   id: string;
@@ -100,9 +134,13 @@ export interface MistakeItem {
   question: string;
   yourAnswer: string;
   correctAnswer: string;
+  explanation?: string;
   reasonTag: 'Formula Error' | 'Concept Gap' | 'Sign / Calculation';
+  reviewStage?: ReviewStage;
   reviewInterval: ReviewInterval;
   nextReviewLabel: string;
+  nextReviewAt?: string;
+  dueToday?: boolean;
   attempts: number;
   resolved: boolean;
 }

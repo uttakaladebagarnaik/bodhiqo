@@ -11,7 +11,8 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react';
-import type { AppTab, StudyTask, Subject, UserProfile } from '../types';
+import { getLanguageDisplayName } from '../data/languages';
+import type { AppTab, CustomCourse, StudyTask, Subject, UserProfile } from '../types';
 
 interface StudentDashboardProps {
   profile: UserProfile;
@@ -21,6 +22,7 @@ interface StudentDashboardProps {
   onNavigate: (tab: AppTab) => void;
   onContinueChapter: (subjectId: Subject['id'], chapterId: string) => void;
   mistakeCount: number;
+  activeCustomCourse?: CustomCourse | null;
 }
 
 function getDaysRemaining(targetDate: string): number {
@@ -39,6 +41,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   onNavigate,
   onContinueChapter,
   mistakeCount,
+  activeCustomCourse,
 }) => {
   const daysLeft = getDaysRemaining(profile.targetExamDate);
   const completedTasks = tasks.filter((t) => t.completed).length;
@@ -74,7 +77,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 Target: <span className="text-slate-200 font-medium">{formattedExamDate}</span> ·{' '}
                 Planned pace:{' '}
                 <span className="text-cyan-300 font-medium">{profile.dailyStudyHours} hrs/day</span>{' '}
-                ({profile.language === 'hinglish' ? 'Hinglish mode' : 'English mode'})
+                ({getLanguageDisplayName(profile.language)})
               </p>
             </div>
 
@@ -156,6 +159,40 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </section>
       </div>
 
+      {/* Custom Course Syllabus Topics (when learner selects a custom course) */}
+      {activeCustomCourse && (
+        <section className="obsidian-card rounded-2xl p-5 space-y-3 border-goldx-400/25">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-goldx-300">
+                Custom Study Workspace
+              </span>
+              <h3 className="font-display text-base font-bold text-white mt-0.5">
+                {activeCustomCourse.name}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('ai')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyanx-500/30 bg-cyanx-500/10 px-3 py-1.5 text-xs font-medium text-cyanx-300 hover:bg-cyanx-500/20 transition-colors"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Study with Bodhiqo AI
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {activeCustomCourse.syllabusTopics.map((topic) => (
+              <span
+                key={topic}
+                className="rounded-lg border border-white/[0.08] bg-obsidian-950/80 px-2.5 py-1 text-xs text-slate-200"
+              >
+                {topic}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Quick Progress Cards */}
       <section aria-label="Quick progress metrics" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="obsidian-card rounded-2xl p-4 sm:p-5">
@@ -208,9 +245,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         <section className="lg:col-span-2 obsidian-card rounded-2xl p-5">
           <div className="flex items-center justify-between gap-2 pb-4 border-b border-white/[0.06]">
             <div>
-              <h3 className="font-display text-base font-bold text-white">Today’s Study Checklist</h3>
+              <h3 className="font-display text-base font-bold text-white">Aaj kya padhna hai?</h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                {completedTasks} of {tasks.length} tasks completed
+                {completedTasks} of {tasks.length} tasks done today
               </p>
             </div>
             <span className="font-mono text-xs font-semibold rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 text-cyan-300">

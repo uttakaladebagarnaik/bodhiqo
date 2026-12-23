@@ -142,7 +142,7 @@ export async function saveUserProfile(
       .update({
         full_name: profile.name,
         course: profile.course,
-        preferred_language: profile.language === 'hinglish' ? 'hinglish' : 'en',
+        preferred_language: profile.language.toLowerCase() === 'hinglish' ? 'hinglish' : 'en',
         daily_study_hours: profile.dailyStudyHours,
         target_exam_date: profile.targetExamDate || null,
         is_under_18: Boolean(profile.isUnder18),
@@ -455,25 +455,45 @@ export async function fetchMistakeVault(): Promise<DbResult<MistakeItem[]>> {
       return { data: [], fromLive: false, error: error?.message };
     }
 
-    const mapped: MistakeItem[] = (data as MistakeVaultRow[]).map((row) => ({
-      id: row.id,
-      questionId: row.id,
-      subject: row.chapter_id.startsWith('math') ? 'Mathematics' : 'Science',
-      chapterTitle: row.chapter_id,
-      question: row.question_text,
-      yourAnswer: row.user_answer,
-      correctAnswer: row.correct_answer,
-      reasonTag: 'Concept Gap',
-      reviewInterval: row.review_stage === '7d' ? '7 days' : '3 days',
-      nextReviewLabel:
-        row.review_stage === 'mastered'
-          ? 'Mastered'
-          : row.review_stage === '7d'
-          ? 'Review in 7 days'
-          : 'Review in 3 days',
-      attempts: 1,
-      resolved: row.review_stage === 'mastered',
-    }));
+    const mapped: MistakeItem[] = (data as MistakeVaultRow[]).map((row) => {
+      const stage = row.review_stage;
+      const isDue =
+        stage !== 'mastered' && new Date(row.next_review_at).getTime() <= Date.now();
+      return {
+        id: row.id,
+        questionId: row.id,
+        subject: row.chapter_id.startsWith('math') ? 'Mathematics' : 'Science',
+        chapterTitle: row.chapter_id,
+        question: row.question_text,
+        yourAnswer: row.user_answer,
+        correctAnswer: row.correct_answer,
+        explanation: row.explanation,
+        reasonTag: 'Concept Gap',
+        reviewStage: stage,
+        reviewInterval:
+          stage === 'mastered'
+            ? 'Mastered'
+            : stage === '15d'
+            ? '15 days'
+            : stage === '7d'
+            ? '7 days'
+            : '3 days',
+        nextReviewLabel:
+          stage === 'mastered'
+            ? 'Mastered'
+            : isDue
+            ? 'Due Today'
+            : stage === '15d'
+            ? '15-Day Review'
+            : stage === '7d'
+            ? '7-Day Review'
+            : '3-Day Review',
+        nextReviewAt: row.next_review_at,
+        dueToday: isDue,
+        attempts: 1,
+        resolved: stage === 'mastered',
+      };
+    });
 
     return { data: mapped, fromLive: true };
   } catch (err) {
@@ -481,6 +501,46 @@ export async function fetchMistakeVault(): Promise<DbResult<MistakeItem[]>> {
       data: [],
       fromLive: false,
       error: err instanceof Error ? err.message : 'Failed to fetch mistake vault.',
+    };
+  }
+}
+
+/**
+ * Updates a mistake card's spaced-repetition stage (`3d` -> `7d` -> `15d` -> `mastered`).
+ */
+export async function updateMistakeVaultStage(
+  id: string,
+  stage: '3d' | '7d' | '15d' | 'mastered'
+): Promise<DbResult<boolean>> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: false, fromLive: false };
+  }
+
+  try {
+    const userId = await getCurrentUserId();
+    if (!userId) return { data: false, fromLive: false };
+
+    const daysAhead = stage === 'mastered' ? 90 : stage === '15d' ? 15 : stage === '7d' ? 7 : 3;
+    const nextReviewAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000).toISOString();
+
+    const { error } = await supabase
+      .from('mistake_vault')
+      .update({
+        review_stage: stage,
+        next_review_at: nextReviewAt,
+      })
+      .eq('id', id)
+      .eq('user_id', userId);
+
+    if (error) {
+      return { data: false, fromLive: false, error: error.message };
+    }
+    return { data: true, fromLive: true };
+  } catch (err) {
+    return {
+      data: false,
+      fromLive: false,
+      error: err instanceof Error ? err.message : 'Failed to update review stage.',
     };
   }
 }

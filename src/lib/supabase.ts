@@ -22,7 +22,9 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 export interface BodhiqoAIRequest {
   message: string;
   chapterId?: string | null;
-  language: 'en' | 'hinglish';
+  language: string;
+  courseLevel?: 'foundation' | 'boards' | 'competitive' | 'tech' | 'custom';
+  keepEnglishKeywords?: boolean;
   studentWeakTopics?: string[];
 }
 
